@@ -5,161 +5,144 @@ from datetime import datetime
 from textblob import TextBlob
 import random
 
-st.set_page_config(page_title="Life Intelligence Interactive Simulator", layout="wide")
-st.title("🧠 Life Intelligence System – Interactive Simulator")
-st.caption("Dynamic AI Profiler with Adaptive Robert Greene Archetype Flow")
+st.set_page_config(page_title="Life Intelligence V6", layout="wide")
+st.title("🧠 Life Intelligence System V6 (Smart AI)")
 
 # ================= DATABASE =================
 DB_FILE = "v10_profiles.json"
+
 def load_db():
     if os.path.exists(DB_FILE):
-        with open(DB_FILE,"r") as f:
+        with open(DB_FILE, "r") as f:
             return json.load(f)
     return {}
+
 def save_db(data):
-    with open(DB_FILE,"w") as f:
+    with open(DB_FILE, "w") as f:
         json.dump(data, f, indent=4)
+
 db = load_db()
 
 # ================= SESSION =================
-if "chat_history" not in st.session_state: st.session_state.chat_history = []
-if "traits" not in st.session_state: st.session_state.traits = []
-if "risks" not in st.session_state: st.session_state.risks = []
-if "patterns" not in st.session_state: st.session_state.patterns = []
-if "temp_score" not in st.session_state: st.session_state.temp_score = 0
-if "detected_archetype" not in st.session_state: st.session_state.detected_archetype = None
-if "manual_archetype" not in st.session_state: st.session_state.manual_archetype = None
-if "pending_questions" not in st.session_state: st.session_state.pending_questions = []
+for key in ["chat","score","traits","risks","patterns","archetype"]:
+    if key not in st.session_state:
+        st.session_state[key] = [] if key=="chat" else 0 if key=="score" else None
 
-# ================= ROBERT GREENE ARCHETYPES =================
+# ================= ARCHETYPES =================
 archetypes = {
-    "Siren": ["Captivating", "Charm", "Mystery", "Attention"],
-    "Charmer": ["Flattery", "Social", "Grace", "Ease"],
-    "Ideal Lover": ["Desire", "Attentive", "Seductive", "Romantic"],
-    "Rake": ["Bold", "Passion", "Pursuit", "Pleasure"],
-    "Coquette": ["Tease", "Delay", "Withdraw", "Playful"],
-    "Dandy": ["Confidence", "Non-conformity", "Unique", "Style"]
+    "Siren": ["attention","mystery","charm"],
+    "Charmer": ["friendly","social","calm"],
+    "Ideal Lover": ["emotional","romantic","deep"],
+    "Rake": ["bold","passion","impulsive"],
+    "Coquette": ["tease","withdraw","delay"],
+    "Dandy": ["unique","confidence","style"]
 }
 
-structured_followups = {
-    "Siren": ["How does the person draw attention?", "Do they maintain mystery?", "Are they captivating?"],
-    "Charmer": ["Do they use flattery?", "Are they socially graceful?", "Do they make others feel comfortable?"],
-    "Ideal Lover": ["Do they appeal to desires?", "Are they attentive?", "Do they create romantic imagination?"],
-    "Rake": ["Are they bold and passionate?", "Do they pursue pleasure?", "Do they act impulsively?"],
-    "Coquette": ["Do they delay gratification?", "Do they tease or withdraw?", "Do they manipulate attention?"],
-    "Dandy": ["Are they confident?", "Do they have a unique style?", "Do they avoid conformity?"]
-}
+# ================= ANALYSIS =================
+def analyze(text):
+    t = text.lower()
+    score = 0
+    traits, risks, patterns = [], [], []
 
-# ================= CORE FUNCTIONS =================
-def scoring_engine(text):
-    text_lower = text.lower()
-    score, traits, risks, patterns = 0, [], [], []
+    if "confident" in t: score+=2; traits.append("Confidence")
+    if "focused" in t: score+=2; traits.append("Focus")
+    if "lazy" in t: score-=3; risks.append("Laziness")
+    if "impulsive" in t: score-=2; risks.append("Impulsiveness")
 
-    # Positive traits
-    for word, pts, trait in [("discipline",3,"Discipline"),("focused",2,"Focus"),
-                             ("consistent",3,"Consistency"),("smart",2,"Intelligence"),
-                             ("confident",2,"Confidence"),("leader",2,"Leadership")]:
-        if word in text_lower: score+=pts; traits.append(trait)
-    # Negative traits
-    for word, pts, risk in [("lazy",-3,"Laziness"),("impulsive",-2,"Impulsiveness"),
-                            ("anger",-2,"Emotional Instability"),("insecure",-2,"Insecurity"),
-                            ("fearful",-2,"Fearfulness"),("procrastinate",-2,"Procrastination")]:
-        if word in text_lower: score+=pts; risks.append(risk)
-    # Patterns
-    if "always" in text_lower: patterns.append("Strong Habit Loop"); score+=2
-    if "sometimes" in text_lower: patterns.append("Inconsistency"); score-=1
-    if "never" in text_lower: patterns.append("Avoidance Pattern"); score-=2
-    # Sentiment
-    sentiment = TextBlob(text).sentiment.polarity
-    score += round(sentiment*2,2)
+    if "always" in t: score+=2; patterns.append("Repetitive Behavior")
+    if "sometimes" in t: score-=1; patterns.append("Inconsistency")
+
+    score += TextBlob(text).sentiment.polarity * 2
+
     return score, traits, risks, patterns
 
-def generate_output(score, traits, risks, patterns):
-    danger = "HIGH" if score < 0 else "MODERATE" if score < 5 else "LOW"
-    rec = "Immediate intervention required!" if score<0 else "Monitor behavior." if score<5 else "Stable, low risk."
-    return f"Score: {round(score,2)}\nTraits: {traits}\nRisks: {risks}\nPatterns: {patterns}\nDanger: {danger}\nRecommendation: {rec}"
-
-# ================= ARCHETYPE DETECTION =================
+# ================= ARCHETYPE DETECTOR =================
 def detect_archetype(text):
-    text_lower = text.lower()
-    archetype_scores = {}
-    for arch, keywords in archetypes.items():
-        score = sum(1 for kw in keywords if kw.lower() in text_lower)
-        archetype_scores[arch] = score
-    detected = max(archetype_scores, key=archetype_scores.get)
-    return detected if archetype_scores[detected] > 0 else None
+    t = text.lower()
+    scores = {}
+    for a, words in archetypes.items():
+        scores[a] = sum([1 for w in words if w in t])
+    return max(scores, key=scores.get)
 
-def next_question():
-    if st.session_state.pending_questions:
-        return st.session_state.pending_questions.pop(0)
-    return None
+# ================= SMART AI ENGINE =================
+def generate_ai_response(archetype, score, traits, risks, patterns):
+
+    response = ""
+
+    # personality insight
+    response += f"This person shows signs of {archetype} behavior.\n\n"
+
+    # dynamic insight
+    if "Impulsiveness" in risks:
+        response += "They act on impulse, so control the pace of interaction.\n"
+
+    if "Confidence" in traits:
+        response += "They value strength, so do not appear weak.\n"
+
+    # STRATEGY (REAL VALUE)
+    response += "\n🎯 Strategy:\n"
+
+    if archetype == "Siren":
+        response += "- Be mysterious\n- Don’t reveal too much\n- Make them curious\n"
+
+    elif archetype == "Charmer":
+        response += "- Be friendly\n- Make them comfortable\n- Build trust slowly\n"
+
+    elif archetype == "Rake":
+        response += "- Match energy\n- Be bold but controlled\n- Avoid emotional weakness\n"
+
+    # NEXT MESSAGE (POWERFUL FEATURE)
+    response += "\n💬 What to say next:\n"
+
+    suggestions = [
+        "You seem interesting, I’d like to understand you more.",
+        "You don’t look like everyone else here.",
+        "There’s something different about you."
+    ]
+
+    response += random.choice(suggestions)
+
+    return response
 
 # ================= UI =================
-mode = st.selectbox("Select Mode", ["Normal Analysis","Deep Profile","Risk Detection"])
-user_input = st.text_area("Describe person / situation")
-consistency = st.slider("Consistency", 1, 10)
+user_input = st.text_input("Describe person or paste chat")
 
-# Manual archetype selection
-st.session_state.manual_archetype = st.selectbox("Optional: Select Archetype Manually", ["None"] + list(archetypes.keys()))
+if st.button("Analyze"):
 
-if st.button("🧠 Analyze & Continue") and user_input.strip():
+    if user_input.strip():
 
-    # Detect archetype
-    detected = detect_archetype(user_input)
-    st.session_state.detected_archetype = detected if detected else st.session_state.manual_archetype
-    st.success(f"Current Archetype: {st.session_state.detected_archetype}")
+        st.session_state.chat.append(("You", user_input))
 
-    # Score the input
-    base_score, traits, risks, patterns = scoring_engine(user_input)
-    final_score = base_score * (consistency / 5)
+        sc, tr, rk, pt = analyze(user_input)
 
-    st.session_state.temp_score += final_score
-    st.session_state.traits.extend(traits)
-    st.session_state.risks.extend(risks)
-    st.session_state.patterns.extend(patterns)
+        st.session_state.score += sc
+        st.session_state.traits = (st.session_state.traits or []) + tr
+        st.session_state.risks = (st.session_state.risks or []) + rk
+        st.session_state.patterns = (st.session_state.patterns or []) + pt
 
-    # Add user message
-    st.session_state.chat_history.append(("User", user_input))
-    # AI response
-    ai_msg = generate_output(st.session_state.temp_score, st.session_state.traits,
-                             st.session_state.risks, st.session_state.patterns)
-    st.session_state.chat_history.append(("AI", ai_msg))
+        arch = detect_archetype(user_input)
+        st.session_state.archetype = arch
 
-    # Load follow-up questions dynamically
-    if st.session_state.detected_archetype in structured_followups:
-        st.session_state.pending_questions = structured_followups[st.session_state.detected_archetype].copy()
+        ai = generate_ai_response(
+            arch,
+            st.session_state.score,
+            st.session_state.traits,
+            st.session_state.risks,
+            st.session_state.patterns
+        )
 
-    # Ask next question
-    q = next_question()
-    if q:
-        st.session_state.chat_history.append(("AI", q))
+        st.session_state.chat.append(("AI", ai))
 
-# Display conversation
+# ================= DISPLAY =================
 st.subheader("💬 Conversation")
-for role,msg in st.session_state.chat_history:
-    st.markdown(f"**{role}:** {msg}")
-st.divider()
+for role, msg in st.session_state.chat:
+    st.write(f"**{role}:** {msg}")
 
-# Save to DB
-key = f"profile_{len(db)+1}"
-db[key] = {
-    "score": st.session_state.temp_score,
-    "traits": st.session_state.traits,
-    "risks": st.session_state.risks,
-    "patterns": st.session_state.patterns,
-    "detected_archetype": st.session_state.detected_archetype,
-    "manual_archetype": st.session_state.manual_archetype,
-    "pending_questions": st.session_state.pending_questions,
-    "chat_history": st.session_state.chat_history,
-    "mode": mode,
+# ================= SAVE =================
+db[f"profile_{len(db)+1}"] = {
+    "chat": st.session_state.chat,
+    "score": st.session_state.score,
+    "archetype": st.session_state.archetype,
     "time": str(datetime.now())
 }
 save_db(db)
-
-# ================= DATABASE =================
-st.subheader("📂 Database")
-if db:
-    choice = st.selectbox("Select Profile", list(db.keys()))
-    st.json(db[choice])
-else:
-    st.write("Empty database")
